@@ -33,6 +33,9 @@ with sync_playwright() as pw:
     p.screenshot(path="docs/overview.png")
     click("Event log")
     p.locator("button.line").first.wait_for()
+    p.get_by_label("Event type").select_option("approved")
+    p.locator("button.line .approved").first.wait_for()
+    assert p.locator("button.line:not(:has(.approved))").count() == 0
     click("Analytics")
     p.get_by_text("Performance by workflow").wait_for()
     click("Settings")

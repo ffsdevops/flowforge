@@ -82,6 +82,7 @@ const fmt = (t) => new Date(t * 1000).toLocaleString("en-GB");
 function App() {
   const [eventRows, setEvents] = useState<any[]>([]),
     [query, setQuery] = useState(""),
+    [kind, setKind] = useState(""),
     [connector, search] = useState("");
   const [page, go] = useState(0),
     [key, setKey] = useState(sessionStorage.ff || "local-development-only"),
@@ -202,13 +203,13 @@ function App() {
   useEffect(() => {
     if (page !== 9) return;
     let active = true;
-    api("events")
+    api(kind ? "events?kind=" + encodeURIComponent(kind) : "events")
       .then((v) => active && setEvents(v))
       .catch((e) => T(String(e)));
     return () => {
       active = false;
     };
-  }, [page, data]);
+  }, [page, data, kind]);
   function edit(w, ref = "") {
     const next = w.nodes.map((n, i) => ({
       id: n.id,
@@ -426,6 +427,32 @@ function App() {
           <article>
             <div className="row">
               <h3>Latest 250 events</h3>
+              <select
+                aria-label="Event type"
+                value={kind}
+                onChange={(e) => {
+                  setEvents([]);
+                  setKind(e.target.value);
+                }}
+              >
+                <option value="">All events</option>
+                {[
+                  "ready",
+                  "running",
+                  "waiting",
+                  "approved",
+                  "rejected",
+                  "succeeded",
+                  "failed",
+                  "skipped",
+                  "cancelled",
+                  "resumed",
+                ].map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
               <input
                 placeholder="Filter by event or ID"
                 value={query}
