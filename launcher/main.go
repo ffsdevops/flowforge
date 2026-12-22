@@ -46,16 +46,16 @@ func start() error {
 		return fmt.Errorf("extract the project first and keep this executable beside compose.yaml: %w", err)
 	}
 	if _, err = exec.LookPath("docker"); err != nil {
-		return fmt.Errorf("Docker CLI not found. Install Docker Desktop for Windows and restart this launcher")
+		return fmt.Errorf("Docker CLI not found. Install the Docker CLI and Compose v2")
 	}
 	if !dockerReady() {
-		fmt.Println("Starting Docker Desktop...")
+		fmt.Println("Waiting for Docker Desktop or Rancher Desktop with dockerd enabled...")
 		desktop := filepath.Join(os.Getenv("ProgramFiles"), "Docker", "Docker", "Docker Desktop.exe")
 		if _, err = os.Stat(desktop); err == nil {
 			_ = exec.Command(desktop).Start()
 		}
 		if !waitFor(3*time.Minute, dockerReady) {
-			return fmt.Errorf("Docker is not ready. Open Docker Desktop and check its status, then retry")
+			return fmt.Errorf("Docker is not ready. Check the container engine and try again")
 		}
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--stop" {
@@ -79,8 +79,9 @@ func start() error {
 	} else if err != nil {
 		return err
 	}
-	fmt.Println("Starting PostgreSQL, RabbitMQ, the API and two workers...")
-	if err = run("compose", "up", "-d", "--build", "--scale", "worker=2"); err != nil {
+	fmt.Println("Building FlowForge. The first run may take several minutes after image downloads.")
+	if err = run("compose", "--progress", "plain", "up", "-d", "--build", "--scale", "worker=2"); err != nil {
+		_ = run("compose", "ps", "-a")
 		return err
 	}
 	fmt.Println("Waiting for the API...")
@@ -94,7 +95,7 @@ func start() error {
 		b, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 		return r.StatusCode == 200 && strings.Contains(string(b), `"ok"`)
 	}) {
-		_ = run("compose", "ps")
+		_ = run("compose", "ps", "-a")
 		return fmt.Errorf("API did not become ready. Check docker compose logs")
 	}
 	fmt.Println("FlowForge is available at http://127.0.0.1:8000")
