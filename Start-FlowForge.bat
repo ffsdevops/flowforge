@@ -8,9 +8,11 @@ if errorlevel 1 (
  exit /b 1
 )
 if not exist .env (
- powershell.exe -NoProfile -Command "$t=Get-Content -Raw .env.example; foreach($k in 'local-development-only','local-demo-password','local-broker','local-monitor'){$t=$t.Replace($k,[guid]::NewGuid().ToString('N'))}; Set-Content -Path .env -Value $t -Encoding ascii"
+ powershell.exe -NoProfile -Command "$t=Get-Content -Raw .env.example; foreach($k in 'local-development-only','local-demo-password','local-broker','local-monitor','local-worker','local-metrics'){$t=$t.Replace($k,[guid]::NewGuid().ToString('N'))}; Set-Content -Path .env -Value $t -Encoding ascii"
  if errorlevel 1 goto failed
 )
+powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; foreach($name in 'WORKER_TOKEN','METRICS_TOKEN'){if(-not (Select-String -Quiet -Path .env -Pattern ('^\s*'+$name+'\s*='))){Add-Content -Path .env -Value ([Environment]::NewLine+$name+'='+[guid]::NewGuid().ToString('N')) -Encoding ascii}}"
+if errorlevel 1 goto failed
 echo Building FlowForge. The first run may take several minutes after image downloads.
 docker compose --progress plain up -d --build --scale worker=2
 if errorlevel 1 goto failed

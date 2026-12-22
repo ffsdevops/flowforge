@@ -1,0 +1,27 @@
+services:
+  api:
+    ports: ['127.0.0.1:8443:8443']
+  tls:
+    image: caddy:2-alpine
+    network_mode: service:api
+    depends_on:
+      api: {condition: service_healthy}
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+  backup:
+    profiles: [backup]
+    image: postgres:16
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGUSER: flowforge
+      PGHOST: db
+      PGDATABASE: flowforge
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Generate local settings first}
+    volumes:
+      - ./ops/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "/backup.sh"]
+volumes:
+  certificates:

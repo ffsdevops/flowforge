@@ -3,7 +3,7 @@ services:
     image: rabbitmq:4-alpine
     environment:
       RABBITMQ_DEFAULT_USER: flowforge
-      RABBITMQ_DEFAULT_PASS: ${BROKER_PASSWORD:-local-broker}
+      RABBITMQ_DEFAULT_PASS: ${BROKER_PASSWORD:?Generate local settings first}
     volumes: [broker_data:/var/lib/rabbitmq]
     hostname: broker
     healthcheck:
@@ -15,7 +15,7 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: flowforge
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate local settings first}
       POSTGRES_DB: flowforge
     volumes: [db_data:/var/lib/postgresql/data]
     healthcheck:
@@ -33,9 +33,11 @@ services:
       OTEL_SERVICE_NAME: flowforge
       OLLAMA_URL: ${OLLAMA_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
-      DATABASE_URL: postgresql+psycopg://flowforge:${POSTGRES_PASSWORD:-local-demo-password}@db/flowforge
-      AMQP_URL: amqp://flowforge:${BROKER_PASSWORD:-local-broker}@broker:5672/%2F
-      FLOWFORGE_TOKEN: ${FLOWFORGE_TOKEN:-local-development-only}
+      DATABASE_URL: postgresql+psycopg://flowforge:${POSTGRES_PASSWORD:?Generate local settings first}@db/flowforge
+      AMQP_URL: amqp://flowforge:${BROKER_PASSWORD:?Generate local settings first}@broker:5672/%2F
+      FLOWFORGE_TOKEN: ${FLOWFORGE_TOKEN:?Generate local settings first}
+      WORKER_TOKEN: ${WORKER_TOKEN:?Run setup_local.py or Start-FlowForge.bat}
+      METRICS_TOKEN: ${METRICS_TOKEN:?Generate service tokens first}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).close()"]
       interval: 5s
@@ -50,8 +52,8 @@ services:
     build: ./worker
     environment:
       API_URL: http://api:8000
-      AMQP_URL: amqp://flowforge:${BROKER_PASSWORD:-local-broker}@broker:5672/%2F
-      FLOWFORGE_TOKEN: ${FLOWFORGE_TOKEN:-local-development-only}
+      AMQP_URL: amqp://flowforge:${BROKER_PASSWORD:?Generate local settings first}@broker:5672/%2F
+      WORKER_TOKEN: ${WORKER_TOKEN:?Run setup_local.py or Start-FlowForge.bat}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
       HTTP_ALLOWED_HOSTS: ${HTTP_ALLOWED_HOSTS:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}

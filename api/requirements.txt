@@ -1,4 +1,4 @@
-fastapi==0.115.12
+fastapi>=0.121,<1
 uvicorn==0.34.2
 SQLAlchemy==2.0.40
 psycopg[binary]==3.2.9
@@ -17,3 +17,5 @@ openpyxl==3.1.5
 defusedxml==0.7.1
 pymongo>=4.10,<5
 PyMySQL>=1.1.1,<2
+pyotp==2.9.0
+alembic>=1.15,<2

@@ -1,23 +1,16 @@
 import asyncio
-import hashlib
 import hmac
-import json
 import logging
 import os
 import random
-import secrets
 import threading
 import time
-import uuid
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
 from zoneinfo import ZoneInfo
 
-import jwt
 from croniter import croniter
-from cryptography.fernet import Fernet
 from fastapi import (
     Depends,
     FastAPI,
@@ -30,14 +23,29 @@ from fastapi import (
 )
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, text
 
-if __package__:
-    from .providers import registry
-else:
-    from providers import registry
-BROKER = os.getenv("AMQP_URL")
-VIEW = os.getenv("VIEWER_TOKEN", "")
+from .database import PG, dump, load, lock_run, one, q, rows, tx, uid
+from .engine import (
+    BROKER,
+    Node,
+    Result,
+    RunInput,
+    Workflow,
+    event,
+    reconcile,
+    state,
+    validate,
+)
+from .providers import registry
+from .security import (
+    COOKIE,
+    admin,
+    auth,
+    cipher,
+    identify,
+    install_security,
+    valid_origin,
+)
 
 
 @asynccontextmanager
@@ -50,332 +58,8 @@ async def lifespan(app):
     thread.join(timeout=3)
 
 
-DB = os.getenv("DATABASE_URL", "sqlite:///./flowforge.db")
-engine = create_engine(
-    DB,
-    connect_args={"check_same_thread": False, "timeout": 30}
-    if DB.startswith("sqlite")
-    else {},
-)
-app = FastAPI(lifespan=lifespan, title="FlowForge", version="1.0.0-rc.1")
-TOKEN = os.getenv("FLOWFORGE_TOKEN", "local-development-only")
-
-
-def master():
-    key = os.getenv("VAULT_KEY")
-    if key:
-        return key.encode()
-    directory = Path(os.getenv("KEY_DIR", ".keys"))
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    file = directory / "vault.key"
-    if not file.exists():
-        with os.fdopen(
-            os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
-        ) as f:
-            f.write(Fernet.generate_key())
-    return file.read_bytes().strip()
-
-
-KEY = master()
-cipher = Fernet(KEY)
-SIGN = hmac.digest(KEY, b"flowforge-session", "sha256")
-
-
-def role(token):
-    if token and secrets.compare_digest(token.encode(), TOKEN.encode()):
-        return "admin"
-    if VIEW and secrets.compare_digest(token.encode(), VIEW.encode()):
-        return "viewer"
-    try:
-        payload = jwt.decode(
-            token,
-            SIGN,
-            algorithms=["HS256"],
-            options={"require": ["exp", "sub", "revision"]},
-        )
-    except jwt.InvalidTokenError:
-        return None
-    with tx() as c:
-        user = one(
-            c,
-            "SELECT access_role FROM accounts WHERE username=:u AND revision=:rev",
-            u=payload["sub"],
-            rev=payload["revision"],
-        )
-    return user["access_role"] if user else None
-
-
-def auth(request: Request, authorization: str = Header(default="")):
-    token = authorization[7:] if authorization.startswith("Bearer ") else ""
-    access = role(token)
-    if not access:
-        raise HTTPException(401, "Invalid token")
-    if request.url.path.startswith("/internal/") and token != TOKEN:
-        raise HTTPException(403, "Worker access required")
-    if access == "viewer" and request.method != "GET":
-        raise HTTPException(403, "Read only")
-    return access
-
-
-def admin(access=Depends(auth)):
-    if access != "admin":
-        raise HTTPException(403, "Administrator access required")
-
-
-def uid():
-    return str(uuid.uuid4())
-
-
-def dump(v):
-    return json.dumps(v, separators=(",", ":"))
-
-
-def load(v):
-    return json.loads(v) if v is not None else None
-
-
-@contextmanager
-def tx():
-    with engine.connect() as c:
-        if DB.startswith("sqlite"):
-            c.exec_driver_sql("BEGIN IMMEDIATE")
-        else:
-            c.begin()
-
-        try:
-            yield c
-            c.commit()
-        except BaseException:
-            c.rollback()
-            raise
-
-
-def q(c, sql, **params):
-    return c.execute(text(sql), params)
-
-
-def rows(c, sql, **params):
-    return [dict(r) for r in q(c, sql, **params).mappings()]
-
-
-def one(c, sql, **params):
-    return next(iter(rows(c, sql, **params)), None)
-
-
-def init():
-    with tx() as c:
-        for sql in [
-            "CREATE TABLE IF NOT EXISTS workers (name TEXT PRIMARY KEY, slots INTEGER, seen DOUBLE PRECISION)",
-            "CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, run_id TEXT,node_id TEXT,queue TEXT,due DOUBLE PRECISION)",
-            "CREATE INDEX IF NOT EXISTS due_messages ON outbox(due)",
-            "CREATE TABLE IF NOT EXISTS requests (workflow_id TEXT,k TEXT,run_id TEXT,PRIMARY KEY(workflow_id,k))",
-            "CREATE TABLE IF NOT EXISTS schedules (workflow_id TEXT PRIMARY KEY,seconds INTEGER,due DOUBLE PRECISION,payload TEXT)",
-            "CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, name TEXT NOT NULL, definition TEXT NOT NULL, version INTEGER NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS versions (workflow_id TEXT, version INTEGER, definition TEXT NOT NULL, PRIMARY KEY(workflow_id,version))",
-            "CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, workflow_id TEXT, version INTEGER, definition TEXT, input TEXT, status TEXT, created DOUBLE PRECISION)",
-            "CREATE TABLE IF NOT EXISTS tasks (run_id TEXT, node_id TEXT, status TEXT, attempt INTEGER, available DOUBLE PRECISION, lease_until DOUBLE PRECISION, lease_token TEXT, output TEXT, error TEXT, PRIMARY KEY(run_id,node_id))",
-            "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, run_id TEXT, node_id TEXT, kind TEXT, created DOUBLE PRECISION, detail TEXT)",
-            "CREATE INDEX IF NOT EXISTS task_ready ON tasks(status,available)",
-            "CREATE INDEX IF NOT EXISTS event_run ON events(run_id,created)",
-        ]:
-            q(c, sql)
-        for sql in Path(__file__).with_name("migration.sql").read_text().split(";"):
-            if sql.strip():
-                q(c, sql)
-
-
-init()
-PG = DB.startswith("postgres")
-
-
-def lock_run(c, r):
-    if PG:
-        q(c, "SELECT id FROM runs WHERE id=:r FOR UPDATE", r=r)
-
-
-class Node(BaseModel):
-    id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
-    position: dict[str, float] | None = None
-    type: str
-    config: dict = Field(default_factory=dict)
-    max_attempts: int = Field(default=3, ge=1, le=10)
-    timeout_seconds: int = Field(default=10, ge=1, le=60)
-
-
-class Edge(BaseModel):
-    source: str
-    target: str
-    condition: bool | None = None
-
-
-class Workflow(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    nodes: list[Node] = Field(min_length=1, max_length=200)
-    edges: list[Edge] = Field(default_factory=list, max_length=1000)
-
-
-class RunInput(BaseModel):
-    input: dict = Field(default_factory=dict)
-
-
-class Result(BaseModel):
-    lease_token: str
-    success: bool
-    output: object = None
-    error: str = ""
-
-
-def validate(w):
-    ids = {n.id for n in w.nodes}
-    by = {n.id: n for n in w.nodes}
-    if len(ids) != len(w.nodes):
-        raise HTTPException(422, "Duplicate node ID")
-    if any(
-        n.type
-        not in set(registry)
-        | {
-            "trigger",
-            "transform",
-            "condition",
-            "http_request",
-            "slack",
-            "discord",
-            "csv",
-            "delay",
-            "fail",
-            "flaky",
-            "approval",
-            "json",
-        }
-        for n in w.nodes
-    ):
-        raise HTTPException(422, "Unknown connector")
-    adj = {i: [] for i in ids}
-    deg = dict.fromkeys(ids, 0)
-    seen = set()
-    for e in w.edges:
-        if e.source not in ids or e.target not in ids or (e.source, e.target) in seen:
-            raise HTTPException(422, "Invalid or duplicate edge")
-        if e.condition is not None and by[e.source].type not in (
-            "condition",
-            "approval",
-        ):
-            raise HTTPException(
-                422, "Conditional edge must originate at a condition node"
-            )
-        seen.add((e.source, e.target))
-        adj[e.source].append(e.target)
-        deg[e.target] += 1
-    queue = [i for i in ids if not deg[i]]
-    count = 0
-    while queue:
-        i = queue.pop()
-        count += 1
-        for j in adj[i]:
-            deg[j] -= 1
-            if not deg[j]:
-                queue.append(j)
-    if count != len(ids):
-        raise HTTPException(422, "Workflow contains a cycle")
-
-
-def event(c, r, n, k, d=None):
-    q(
-        c,
-        "INSERT INTO events VALUES (:id,:r,:n,:k,:t,:d)",
-        id=uid(),
-        r=r,
-        n=n,
-        k=k,
-        t=time.time(),
-        d=dump(d),
-    )
-
-
-def state(c, r, n, s, **extra):
-    fields = {"status": s, **extra}
-    q(
-        c,
-        "UPDATE tasks SET "
-        + ",".join(f"{k}=:{k}" for k in fields)
-        + " WHERE run_id=:r AND node_id=:n",
-        r=r,
-        n=n,
-        **fields,
-    )
-    event(c, r, n, s, {key: extra[key] for key in ("attempt", "error") if key in extra})
-    if BROKER:
-        q(c, "DELETE FROM outbox WHERE run_id=:r AND node_id=:n", r=r, n=n)
-        if s in ("ready", "failed"):
-            q(
-                c,
-                "INSERT INTO outbox VALUES (:id,:r,:n,:queue,:due)",
-                id=uid(),
-                r=r,
-                n=n,
-                queue="flow.ready" if s == "ready" else "flow.dead",
-                due=extra.get("available", time.time())
-                if s == "ready"
-                else time.time(),
-            )
-
-
-TERMINAL = {"succeeded", "failed", "skipped", "cancelled"}
-
-
-def reconcile(c, r):
-    lock_run(c, r)
-    run = one(c, "SELECT * FROM runs WHERE id=:r", r=r)
-    if not run or run["status"] != "running":
-        return
-    w = load(run["definition"])
-    nodes = {n["id"]: n for n in w["nodes"]}
-    tasks = {
-        t["node_id"]: t for t in rows(c, "SELECT * FROM tasks WHERE run_id=:r", r=r)
-    }
-    now = time.time()
-    for n, t in tasks.items():
-        if t["status"] == "running" and t["lease_until"] <= now:
-            s = "ready" if t["attempt"] < nodes[n]["max_attempts"] else "failed"
-            state(c, r, n, s, available=now, lease_token=None, error="Lease expired")
-            t["status"] = s
-    changed = True
-    while changed:
-        changed = False
-        for n, t in tasks.items():
-            if t["status"] != "pending":
-                continue
-            incoming = [e for e in w["edges"] if e["target"] == n]
-            if not all(tasks[e["source"]]["status"] in TERMINAL for e in incoming):
-                continue
-            active = [
-                e
-                for e in incoming
-                if tasks[e["source"]]["status"] == "succeeded"
-                and (
-                    e["condition"] is None
-                    or load(tasks[e["source"]]["output"]) is e["condition"]
-                )
-            ]
-            s = (
-                "ready"
-                if (not incoming or active)
-                and not any(tasks[e["source"]]["status"] == "failed" for e in incoming)
-                else "skipped"
-            )
-            if s == "ready" and nodes[n]["type"] == "approval":
-                s = "waiting"
-            state(c, r, n, s, available=now)
-            t["status"] = s
-            changed = True
-    if all(t["status"] in TERMINAL for t in tasks.values()):
-        s = (
-            "failed"
-            if any(t["status"] == "failed" for t in tasks.values())
-            else "succeeded"
-        )
-        q(c, "UPDATE runs SET status=:s WHERE id=:r", s=s, r=r)
-        event(c, r, None, s)
+app = FastAPI(lifespan=lifespan, title="FlowForge", version="1.4.0")
+install_security(app)
 
 
 @app.get("/api/v1/health")
@@ -499,7 +183,7 @@ def runs():
 
 
 @app.get("/api/v1/runs/{r}", dependencies=[Depends(auth)])
-def run_detail(r: str):
+def run_detail(r: str, access=Depends(auth)):
     with tx() as c:
         reconcile(c, r)
         run = one(c, "SELECT * FROM runs WHERE id=:r", r=r)
@@ -519,6 +203,14 @@ def run_detail(r: str):
             t["output"] = load(t["output"])
         run["definition"] = load(run["definition"])
         run["input"] = load(run["input"])
+        if access == "viewer":
+            run["input"] = {}
+            for node in run["definition"]["nodes"]:
+                node["config"] = {}
+            for task in run["tasks"]:
+                task.update(output=None, error=None)
+            for entry in run["events"]:
+                entry["detail"] = None
         return run
 
 
@@ -878,13 +570,15 @@ def metrics():
 
 @app.websocket("/live")
 async def stream(ws: WebSocket):
+    if not valid_origin(ws):
+        return await ws.close(code=1008)
     await ws.accept()
     try:
-        key = await asyncio.wait_for(ws.receive_text(), 10)
-        if not await asyncio.to_thread(role, key):
-            return await ws.close(code=1008)
+        raw = await asyncio.wait_for(ws.receive_text(), 10)
+        key = ws.cookies.get(COOKIE, "") if not raw else raw
         while True:
-            if not await asyncio.to_thread(role, key):
+            principal = await asyncio.to_thread(identify, key, not raw)
+            if not principal or principal["role"] == "runner":
                 return await ws.close(code=1008)
             await ws.send_json(await asyncio.to_thread(overview))
             await asyncio.sleep(2)
@@ -898,7 +592,7 @@ class Prompt(BaseModel):
 
 @app.post("/api/v1/draft", dependencies=[Depends(auth)])
 def draft(p: Prompt):
-    import urllib.request
+    import httpx
 
     url = os.getenv("OLLAMA_URL")
     if not url:
@@ -913,118 +607,25 @@ def draft(p: Prompt):
         )
     ).encode()
     try:
-        with urllib.request.urlopen(
-            urllib.request.Request(
-                url.rstrip("/") + "/api/generate",
-                body,
-                {"Content-Type": "application/json"},
-            ),
+        with httpx.stream(
+            "POST",
+            url.rstrip("/") + "/api/generate",
+            content=body,
+            headers={"Content-Type": "application/json"},
             timeout=90,
+            trust_env=False,
         ) as response:
-            w = Workflow.model_validate_json(load(response.read(500000))["response"])
+            response.raise_for_status()
+            output = bytearray()
+            for chunk in response.iter_bytes():
+                output.extend(chunk)
+                if len(output) > 500000:
+                    raise ValueError("Model response too large")
+            w = Workflow.model_validate_json(load(output)["response"])
     except Exception:
         raise HTTPException(502, "Check Ollama connection, model and generated JSON")
     validate(w)
     return w
-
-
-class Login(BaseModel):
-    username: str = Field(pattern=r"^[A-Za-z0-9._-]{2,64}$")
-    password: str = Field(min_length=12, max_length=256)
-
-
-class Account(Login):
-    role: Literal["admin", "editor", "viewer"]
-
-
-def digest(password, salt):
-    return hashlib.scrypt(
-        password.encode(), salt=salt.encode(), n=2**14, r=8, p=1
-    ).hex()
-
-
-@app.put("/api/v1/accounts", dependencies=[Depends(admin)])
-def provision(p: Account):
-    rev = uid()
-    pas = digest(p.password, rev)
-    with tx() as c:
-        q(
-            c,
-            "INSERT INTO accounts VALUES (:u,:d,:a,:r) ON CONFLICT(username) DO UPDATE SET digest=excluded.digest,access_role=excluded.access_role,revision=excluded.revision",
-            u=p.username,
-            d=pas,
-            a=p.role,
-            r=rev,
-        )
-        q(c, "DELETE FROM sessions WHERE username=:u", u=p.username)
-    return True
-
-
-@app.get("/api/v1/accounts", dependencies=[Depends(admin)])
-def accounts():
-    with tx() as c:
-        return rows(c, "SELECT username,access_role FROM accounts ORDER BY username")
-
-
-@app.delete("/api/v1/accounts/{user}", dependencies=[Depends(admin)])
-def revoke(user: str):
-    with tx() as c:
-        q(c, "DELETE FROM accounts WHERE username=:u", u=user)
-        q(c, "DELETE FROM sessions WHERE username=:u", u=user)
-    return True
-
-
-def issue(c, user):
-    raw = secrets.token_urlsafe(36)
-    q(
-        c,
-        "INSERT INTO sessions VALUES(:d,:u,:e)",
-        d=hashlib.sha256(raw.encode()).hexdigest(),
-        u=user["username"],
-        e=time.time() + 86400,
-    )
-    return dict(
-        access=jwt.encode(
-            dict(
-                sub=user["username"],
-                revision=user["revision"],
-                exp=int(time.time()) + 900,
-            ),
-            SIGN,
-            algorithm="HS256",
-        ),
-        refresh=raw,
-    )
-
-
-@app.post("/api/v1/login")
-def login(p: Login):
-    with tx() as c:
-        user = one(
-            c,
-            "SELECT * FROM accounts WHERE username=:u" + (" FOR UPDATE" if PG else ""),
-            u=p.username,
-        )
-        candidate = digest(p.password, user["revision"] if user else "invalid")
-        if not user or not secrets.compare_digest(candidate, user["digest"]):
-            raise HTTPException(401, "Invalid login")
-        return issue(c, user)
-
-
-@app.post("/api/v1/refresh")
-def rotate(p: dict[str, str]):
-    with tx() as c:
-        d = hashlib.sha256(p.get("refresh", "").encode()).hexdigest()
-        user = one(
-            c,
-            "SELECT a.* FROM accounts a JOIN sessions s ON a.username=s.username WHERE s.digest=:d AND s.expires>:t"
-            + (" FOR UPDATE OF a" if PG else ""),
-            d=d,
-            t=time.time(),
-        )
-        if not user or not q(c, "DELETE FROM sessions WHERE digest=:d", d=d).rowcount:
-            raise HTTPException(401, "Expired session")
-        return issue(c, user)
 
 
 class Credential(BaseModel):
@@ -1250,7 +851,7 @@ def preview(node: Node, payload: dict):
 def explain(r: str):
     import httpx
 
-    run = run_detail(r)
+    run = run_detail(r, "editor")
     failures = [
         dict(step=t["node_id"], error=t["error"], attempts=t["attempt"])
         for t in run["tasks"]
@@ -1308,7 +909,7 @@ def prune(days: int):
             for table in ("requests", "tasks", "events", "outbox"):
                 q(c, "DELETE FROM " + table + " WHERE run_id=:r", r=row["id"])
             q(c, "DELETE FROM runs WHERE id=:r", r=row["id"])
-        q(c, "DELETE FROM sessions WHERE expires<:t", t=time.time())
+        q(c, "DELETE FROM access_sessions WHERE expires<:t", t=time.time())
     return {"deleted": len(ids)}
 
 

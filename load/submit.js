@@ -4,7 +4,7 @@ const base = __ENV.BASE_URL || "http://127.0.0.1:8000";
 const headers = {
   "Content-Type": "application/json",
   Authorization:
-    "Bearer " + (__ENV.FLOWFORGE_TOKEN || "local-development-only"),
+    "Bearer " + __ENV.FLOWFORGE_TOKEN,
 };
 export const options = {
   vus: Number(__ENV.USERS || 3),
