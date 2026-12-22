@@ -40,6 +40,8 @@ jobs:
         with:
           node-version: '22'
       - run: cd studio && npm ci && npm test && npm run build
+      - name: Validate core and monitoring services
+        run: docker compose -f compose.yaml -f compose.monitoring.yaml config --quiet
       - run: docker compose up -d --build --wait
       - run: pip install playwright httpx && python -m playwright install --with-deps chromium
       - run: python e2e/browser.py && python e2e/benchmark.py && python e2e/smoke.py
