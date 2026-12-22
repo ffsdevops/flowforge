@@ -17,7 +17,7 @@ jobs:
       - run: ruff check --select E4,E7,E9,F api tests e2e
       - run: bandit -q -r api -ll -ii
       - run: python -m pytest -q --cov=api --cov-report=term --cov-report=xml --cov-fail-under=70
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-coverage
           path: coverage.xml
