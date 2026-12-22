@@ -21,7 +21,7 @@ jobs:
         with:
           name: python-coverage
           path: coverage.xml
-      - uses: codecov/codecov-action@v5
+      - uses: codecov/codecov-action@v7
         if: github.event_name == 'push' && vars.CODECOV_ENABLED == 'true'
         with:
           files: coverage.xml
