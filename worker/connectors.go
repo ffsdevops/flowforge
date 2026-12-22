@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -91,4 +92,24 @@ func readCSV(t Task) (any, error) {
 		return nil, fmt.Errorf("expected CSV string up to 64 KiB")
 	}
 	return csv.NewReader(strings.NewReader(raw)).ReadAll()
+}
+
+func connectorRequest(ctx context.Context, method, address string, body any, key string) (*http.Request, error) {
+	var payload io.Reader
+	if method == http.MethodPost && body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		payload = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, address, payload)
+	if err != nil {
+		return nil, err
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Idempotency-Key", key)
+	return req, nil
 }

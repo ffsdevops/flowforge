@@ -131,13 +131,10 @@ func execute(ctx context.Context, t Task) (any, error) {
 		if method != "GET" && method != "POST" {
 			return nil, fmt.Errorf("unsupported HTTP method")
 		}
-		b, _ := json.Marshal(c["body"])
-		req, e := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(b))
+		req, e := connectorRequest(ctx, method, u.String(), c["body"], t.RunID+":"+t.Node.ID)
 		if e != nil {
 			return nil, e
 		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", t.RunID+":"+t.Node.ID)
 		res, e := send(req)
 		if e != nil {
 			return nil, e
