@@ -1,3 +1,4 @@
+import { Security } from "./security";
 import { extras, Graph, Access, Library, Analytics } from "./workspace";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,6 +19,7 @@ import {
   Activity,
   Server,
   Layers,
+  ShieldCheck,
   Settings,
   Plus,
   Play,
@@ -40,6 +42,7 @@ const menu = [
   ["Library", BookOpen],
   ["Analytics", ChartColumn],
   ["Event log", ScrollText],
+  ["Security", ShieldCheck],
 ] as const;
 const configs = {
   trigger: {},
@@ -85,7 +88,6 @@ function App() {
     [kind, setKind] = useState(""),
     [connector, search] = useState("");
   const [page, go] = useState(0),
-    [key, setKey] = useState(sessionStorage.ff || "local-development-only"),
     [data, D] = useState<any>({
       runs: [],
       workers: [],
@@ -111,32 +113,13 @@ function App() {
     runs = data.runs,
     ended = runs.filter((x) => ["succeeded", "failed"].includes(x.status));
   useEffect(() => {
-    if (!sessionStorage.refresh) return;
-    const renew = async () => {
-      try {
-        const session = await api("refresh", {
-          refresh: sessionStorage.refresh,
-        });
-        sessionStorage.renew = String(Date.now() + 720000);
-        sessionStorage.ff = session.access;
-        sessionStorage.refresh = session.refresh;
-        setKey(session.access);
-      } catch {
-        T("Session expired. Sign in again in Settings.");
-      }
-    };
-    const timer = setTimeout(
-      renew,
-      Math.max(1000, (Number(sessionStorage.renew) || 0) - Date.now()),
-    );
-    sessionStorage.renew = String(Date.now() + 720000);
-    return () => clearTimeout(timer);
-  }, [key]);
+    for (const k of ["ff", "refresh", "renew"]) sessionStorage.removeItem(k);
+  }, []);
   async function api(path, body?, method = "POST") {
     const r = await fetch("/api/v1/" + path, {
       method: body === undefined ? "GET" : method,
       headers: {
-        Authorization: "Bearer " + key,
+        "X-FlowForge": "studio",
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
@@ -144,9 +127,13 @@ function App() {
     const val = await r.json();
     if (!r.ok)
       throw Error(
-        r.status === 401
+        r.status === 401 &&
+          !path.startsWith("browser/") &&
+          !path.startsWith("security/factor/")
           ? "Sign in under Settings or enter FLOWFORGE_TOKEN from the local .env file."
-          : JSON.stringify(val.detail),
+          : typeof val.detail === "string"
+            ? val.detail
+            : JSON.stringify(val.detail),
       );
     return val;
   }
@@ -173,14 +160,14 @@ function App() {
           location.host +
           "/live",
       );
-      ws.onopen = () => ws.send(key);
+      ws.onopen = () => ws.send("");
       ws.onmessage = (e) => {
         L(true);
         D(JSON.parse(e.data));
       };
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         L(false);
-        if (active) timer = setTimeout(connect, 4000);
+        if (active && event.code !== 1008) timer = setTimeout(connect, 4000);
       };
     }
     connect();
@@ -189,7 +176,7 @@ function App() {
       clearTimeout(timer);
       ws.close();
     };
-  }, [key]);
+  }, []);
   useEffect(() => {
     if (page !== 3 || !detail?.id) return;
     let active = true;
@@ -961,6 +948,7 @@ function App() {
           />
         )}
         {page === 8 && <Analytics runs={runs} />}
+        {page === 10 && <Security api={api} act={act} flows={flows} />}
         {page === 6 && <Access api={api} act={act} flows={flows} notify={T} />}
         {page === 6 && (
           <article>
@@ -968,20 +956,11 @@ function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                delete sessionStorage.refresh;
-                sessionStorage.ff = e.currentTarget.token.value;
-                location.reload();
-                setKey(sessionStorage.ff);
-                R(null);
-                F([]);
-                D({
-                  ...data,
-                  runs: [],
-                  workers: [],
-                  schedules: [],
-                  queues: {},
+                const token = e.currentTarget.token.value;
+                act(async () => {
+                  await api("browser/connect", { token });
+                  location.reload();
                 });
-                go(0);
               }}
             >
               <input
@@ -993,8 +972,8 @@ function App() {
               <button>Connect</button>
             </form>
             <p>
-              Tokens are stored for this browser tab. Configure credentials in
-              .env.
+              Use FLOWFORGE_TOKEN from .env for initial setup. Create a named
+              account for daily use.
             </p>
             <a href="/docs">API documentation</a> ·{" "}
             <a href="/classic.html">Classic console</a>

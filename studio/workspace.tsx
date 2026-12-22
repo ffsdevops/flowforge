@@ -208,11 +208,16 @@ export function Access({ act, api, flows, notify }) {
         fields: any = Object.fromEntries(new FormData(form));
       act(async () => {
         if (path === "vault") fields.value = JSON.parse(fields.value);
-        const result = await api(path, fields, method);
+        if (
+          path === "accounts" &&
+          !confirm(
+            "Save account? Resetting an existing account ends its sessions and removes its authenticator.",
+          )
+        )
+          return;
+        await api(path, fields, method);
         form.reset();
-        if (path === "login") {
-          sessionStorage.ff = result.access;
-          sessionStorage.refresh = result.refresh;
+        if (path === "browser/login") {
           location.reload();
           return;
         }
@@ -225,7 +230,7 @@ export function Access({ act, api, flows, notify }) {
     <>
       <article>
         <h3>Sign in</h3>
-        <form onSubmit={submit("login", "POST")}>
+        <form onSubmit={submit("browser/login", "POST")}>
           <input name="username" placeholder="Username" required />
           <input
             name="password"
@@ -233,13 +238,21 @@ export function Access({ act, api, flows, notify }) {
             placeholder="Password"
             required
           />
+          <input
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            placeholder="Authenticator code (if enabled)"
+          />
           <button>Sign in</button>
         </form>
         <button
           onClick={() => {
-            sessionStorage.removeItem("refresh");
-            sessionStorage.ff = "signed-out";
-            location.reload();
+            act(async () => {
+              await api("browser/logout", {});
+              location.reload();
+            });
           }}
         >
           Sign out
