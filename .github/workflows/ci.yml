@@ -1,5 +1,10 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
 jobs:
   python:
     runs-on: ubuntu-latest
@@ -8,8 +13,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r api/requirements.txt pytest httpx
-      - run: python -m pytest -q
+      - run: pip install -r api/requirements.txt pytest pytest-cov ruff bandit
+      - run: ruff check --select E4,E7,E9,F api tests e2e
+      - run: bandit -q -r api -ll -ii
+      - run: python -m pytest -q --cov=api --cov-report=term --cov-report=xml --cov-fail-under=70
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-coverage
+          path: coverage.xml
+      - uses: codecov/codecov-action@v5
+        if: github.event_name == 'push' && vars.CODECOV_ENABLED == 'true'
+        with:
+          files: coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
   go:
     runs-on: ubuntu-latest
     defaults:
@@ -40,10 +56,20 @@ jobs:
         with:
           node-version: '22'
       - run: cd studio && npm ci && npm test && npm run build
-      - name: Validate core and monitoring services
-        run: docker compose -f compose.yaml -f compose.monitoring.yaml config --quiet
+      - name: Generate temporary credentials and validate Compose
+        run: |
+          python3 setup_local.py
+          echo "::add-mask::$(sed -n 's/^FLOWFORGE_TOKEN=//p' .env)"
+          grep '^FLOWFORGE_TOKEN=' .env >> "$GITHUB_ENV"
+          docker compose -f compose.yaml -f compose.monitoring.yaml -f compose.secure.yaml --profile backup config --quiet
       - run: docker compose up -d --build --wait
       - run: pip install playwright httpx && python -m playwright install --with-deps chromium
       - run: python e2e/browser.py && python e2e/benchmark.py && python e2e/smoke.py
+      - name: Verify the backup archive and local HTTPS endpoint
+        run: |
+          docker compose -f compose.yaml -f compose.secure.yaml up -d tls
+          docker compose -f compose.yaml -f compose.secure.yaml run --rm backup once
+          docker compose -f compose.yaml -f compose.secure.yaml cp tls:/data/caddy/pki/authorities/local/root.crt /tmp/flowforge.crt
+          curl --fail --cacert /tmp/flowforge.crt https://localhost:8443/api/v1/health
       - if: failure()
         run: docker compose logs

@@ -1,0 +1,51 @@
+name: Security
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 5 * * 2'
+permissions:
+  contents: read
+jobs:
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, go]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        if: matrix.language == 'go'
+        with:
+          go-version: '1.23'
+          cache: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'go' && 'manual' || 'none' }}
+      - if: matrix.language == 'go'
+        run: |
+          (cd worker && go build -o /tmp/worker .)
+          GOOS=windows go build -o /tmp/launcher.exe launcher/main.go
+      - uses: github/codeql-action/analyze@v4
+  scans:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history for secrets
+        run: docker run --rm -v "$PWD:/src:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 git --redact /src
+      - name: Check Go worker
+        if: always()
+        run: docker run --rm -v "$PWD/worker:/src:ro" -w /src ghcr.io/securego/gosec@sha256:7bcf1edbab3e80d8006a28d53e7031a9c9775be8eec30679e4adc1f51d272121 ./...
+      - name: Check dependencies with Trivy
+        if: always()
+        run: docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 /src

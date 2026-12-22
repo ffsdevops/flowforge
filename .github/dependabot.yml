@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /api
+    schedule: {interval: monthly}
+  - package-ecosystem: gomod
+    directory: /worker
+    schedule: {interval: monthly}
+  - package-ecosystem: npm
+    directory: /studio
+    schedule: {interval: monthly}
+  - package-ecosystem: docker
+    directories: [/api, /worker]
+    schedule: {interval: monthly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
