@@ -1,3 +1,11 @@
 __pycache__
 *.db
 .keys
+**/.env*
+**/.keys
+**/*.pem
+**/*.key
+**/*.db*
+**/*.log
+**/.pytest_cache
+**/.venv

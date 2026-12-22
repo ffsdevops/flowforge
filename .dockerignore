@@ -3,3 +3,11 @@
 .keys
 **/node_modules
 **/__pycache__
+**/.env*
+**/.keys
+**/*.pem
+**/*.key
+**/*.db*
+**/*.log
+**/.pytest_cache
+**/.venv
