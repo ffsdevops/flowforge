@@ -45,7 +45,7 @@ If no containers were created, run `docker compose --progress plain up --build -
 
 A worker acknowledges its RabbitMQ message once it owns a timed lease in PostgreSQL. If it disappears before posting the result, the scheduler releases the task when the lease expires. A late result from the old worker is rejected. This also means an external operation may happen twice. A payment API, for example, needs to honour the idempotency key before it is safe to retry.
 
-[Delivery and locking](docs/architecture.md) · [Connectors and webhooks](docs/connectors.md) · [Test results](docs/verification.md) · [Local API schema](http://127.0.0.1:8000/docs)
+[Repository guide](docs/files.md) · [Delivery and locking](docs/architecture.md) · [Connectors and webhooks](docs/connectors.md) · [Test results](docs/verification.md) · [Local API schema](http://127.0.0.1:8000/docs)
 
 ## Working on the code
 
