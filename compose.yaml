@@ -36,6 +36,12 @@ services:
       DATABASE_URL: postgresql+psycopg://flowforge:${POSTGRES_PASSWORD:-local-demo-password}@db/flowforge
       AMQP_URL: amqp://flowforge:${BROKER_PASSWORD:-local-broker}@broker:5672/%2F
       FLOWFORGE_TOKEN: ${FLOWFORGE_TOKEN:-local-development-only}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
     ports: ['127.0.0.1:${FLOWFORGE_PORT:-8000}:8000']
     depends_on:
       broker: {condition: service_healthy}
@@ -50,7 +56,8 @@ services:
       HTTP_ALLOWED_HOSTS: ${HTTP_ALLOWED_HOSTS:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
-    depends_on: [api]
+    depends_on:
+      api: {condition: service_healthy}
 volumes:
   vault_data:
   broker_data:
