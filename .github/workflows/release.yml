@@ -1,0 +1,21 @@
+name: Package Windows launcher
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - run: GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o FlowForge.exe launcher/main.go
+      - run: git archive -o FlowForge-Windows.zip --add-file=FlowForge.exe HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlowForge-Windows
+          path: FlowForge-Windows.zip

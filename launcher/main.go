@@ -1,0 +1,114 @@
+// Windows launcher for the local FlowForge developer preview.
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func run(args ...string) error {
+	c := exec.Command("docker", args...)
+	c.Stdout = os.Stdout
+	c.Stderr = os.Stderr
+	c.Stdin = os.Stdin
+	return c.Run()
+}
+func dockerReady() bool {
+	return exec.Command("docker", "info", "--format", "{{.ServerVersion}}").Run() == nil
+}
+func waitFor(d time.Duration, check func() bool) bool {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		if check() {
+			return true
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return false
+}
+func start() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err = os.Chdir(filepath.Dir(exe)); err != nil {
+		return err
+	}
+	if _, err = os.Stat("compose.yaml"); err != nil {
+		return fmt.Errorf("extract the project first and keep this executable beside compose.yaml: %w", err)
+	}
+	if _, err = exec.LookPath("docker"); err != nil {
+		return fmt.Errorf("Docker CLI not found. Install Docker Desktop for Windows and restart this launcher")
+	}
+	if !dockerReady() {
+		fmt.Println("Starting Docker Desktop...")
+		desktop := filepath.Join(os.Getenv("ProgramFiles"), "Docker", "Docker", "Docker Desktop.exe")
+		if _, err = os.Stat(desktop); err == nil {
+			_ = exec.Command(desktop).Start()
+		}
+		if !waitFor(3*time.Minute, dockerReady) {
+			return fmt.Errorf("Docker is not ready. Open Docker Desktop and check its status, then retry")
+		}
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--stop" {
+		return run("compose", "stop")
+	}
+	if _, err = os.Stat(".env"); os.IsNotExist(err) {
+		b, e := os.ReadFile(".env.example")
+		if e != nil {
+			return e
+		}
+		for _, placeholder := range []string{"local-development-only", "local-demo-password", "local-broker", "local-monitor"} {
+			secret := make([]byte, 24)
+			if _, e = rand.Read(secret); e != nil {
+				return e
+			}
+			b = []byte(strings.ReplaceAll(string(b), placeholder, hex.EncodeToString(secret)))
+		}
+		if e = os.WriteFile(".env", b, 0600); e != nil {
+			return e
+		}
+	} else if err != nil {
+		return err
+	}
+	fmt.Println("Starting PostgreSQL, RabbitMQ, the API and two workers...")
+	if err = run("compose", "up", "-d", "--build", "--scale", "worker=2"); err != nil {
+		return err
+	}
+	fmt.Println("Waiting for the API...")
+	client := &http.Client{Timeout: 2 * time.Second}
+	if !waitFor(2*time.Minute, func() bool {
+		r, e := client.Get("http://127.0.0.1:8000/api/v1/health")
+		if e != nil {
+			return false
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
+		return r.StatusCode == 200 && strings.Contains(string(b), `"ok"`)
+	}) {
+		_ = run("compose", "ps")
+		return fmt.Errorf("API did not become ready. Check docker compose logs")
+	}
+	fmt.Println("FlowForge is available at http://127.0.0.1:8000")
+	if err = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", "http://127.0.0.1:8000").Start(); err != nil {
+		fmt.Println("Open the address manually in your browser.")
+	}
+	return nil
+}
+func main() {
+	fmt.Println("FlowForge Launcher")
+	if err := start(); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		fmt.Println("Press Enter to close.")
+		fmt.Scanln()
+		os.Exit(1)
+	}
+}

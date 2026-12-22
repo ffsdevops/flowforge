@@ -1,2 +1,56 @@
-# flowforge
-Workflow orchestration with FastAPI, Go workers, PostgreSQL and RabbitMQ. Build workflows visually, pause for approval and recover interrupted tasks.
+# FlowForge
+
+FlowForge runs small automation workflows across a pool of Go workers. The browser editor stores each revision in PostgreSQL. You can change a workflow while a run is waiting for approval and the pending run will still use the revision it started with.
+
+![Purchase review in the workflow editor](docs/builder.png)
+
+## Run locally
+
+You need Docker with Compose v2. The browser bundle is checked in, so starting the application does not require Node, Python or Go on the host.
+
+**Windows** — Extract the archive into a fresh directory, open Docker Desktop in Linux container mode and double-click **Start-FlowForge.bat**. The Windows package also includes an unsigned x64 launcher built from [launcher/main.go](launcher/main.go). Both create a local .env on first use and leave an existing file alone.
+
+**Linux and macOS** — From a fresh checkout, generate a local configuration and start the services.
+
+```sh
+python3 setup_local.py
+docker compose up -d --build --scale worker=2
+```
+
+Open [Studio](http://127.0.0.1:8000), choose **Settings**, then paste the value of FLOWFORGE_TOKEN from .env into **Workspace access** and click **Connect**. The token grants administrator access. The public defaults in .env.example are only for disposable tests. Keep the ports bound to localhost.
+
+## Try a purchase review
+
+1. On Overview, open **Human approval**. The two outgoing edges of the review step represent approval and rejection.
+2. Select **Save & run**. In Executions, choose **Approve**. The accepted branch finishes and the other branch is marked skipped.
+3. In **Chaos lab**, choose **Recover on retry**. The probe fails on its first attempt. Open **Event log** to see it return to the queue.
+4. Save a copy with **Share template**. Library also holds revision history and cron schedules. Opening an earlier revision lets you save it as a new version.
+
+![Local run history](docs/overview.png)
+
+## What happens if a worker disappears?
+
+A worker acknowledges its RabbitMQ message once it owns a timed lease in PostgreSQL. If it disappears before posting the result, the scheduler releases the task when the lease expires. A late result from the old worker is rejected. This also means an external operation may happen twice. A payment API, for example, needs to honour the idempotency key before it is safe to retry.
+
+[Delivery and locking](docs/architecture.md) · [Connectors and webhooks](docs/connectors.md) · [Test results](docs/verification.md) · [Local API schema](http://127.0.0.1:8000/docs)
+
+## Working on the code
+
+Use Python 3.12 in a virtual environment, Go 1.23 or later and Node 22. Run these commands from the repository root.
+
+```sh
+python -m pip install -r api/requirements.txt pytest playwright
+python -m pytest -q
+(cd worker && go test -race ./... && go vet ./...)
+(cd studio && npm ci && npm test && npm run build)
+```
+
+For fast local development, leave AMQP_URL and DATABASE_URL unset. Run `python -m uvicorn api.main:app` and `go run .` in worker/ in a second terminal. The API uses SQLite and direct claims. The services read process environment variables. Compose loads .env for container runs.
+
+Use `docker compose stop` or **Stop-FlowForge.bat** to stop the core services. To inspect a startup failure run `docker compose logs --tail 80 api worker broker`. Back up both the database and vault key before changing volumes. The key lives in the vault_data volume, or .keys in direct mode.
+
+## Deployment boundaries
+
+Each deployment serves one trusted workspace. Separate projects need different Compose project names, host ports, secrets and volumes. Editors can run configured integrations and viewers can read execution data. The application does not provide a public sign-up service or isolation between customers within one instance. Keep real patient data and production credentials out of portfolio demos.
+
+Optional monitoring starts with `docker compose -f compose.yaml -f compose.monitoring.yaml up -d`. Grafana is on port 3000 with user admin and GRAFANA_PASSWORD from .env. Prometheus is on 9090. Set OTEL_EXPORTER_OTLP_ENDPOINT to a reachable OTLP/HTTP collector to export API traces. Use the same Compose files when stopping monitoring.

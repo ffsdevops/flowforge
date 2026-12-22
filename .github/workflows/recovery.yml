@@ -1,0 +1,11 @@
+name: Recovery
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install httpx && python e2e/chaos.py

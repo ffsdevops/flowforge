@@ -1,0 +1,7 @@
+* text=auto
+*.bat text eol=crlf
+*.sh text eol=lf
+*.png binary
+*.exe binary
+api/static/studio.js linguist-generated=true
+api/static/studio.css linguist-generated=true

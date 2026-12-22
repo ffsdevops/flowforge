@@ -1,0 +1,19 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.4.1
+    entrypoint: ["/bin/sh","-ec"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$TOKEN" > /tmp/flow-token
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+    environment:
+      TOKEN: ${VIEWER_TOKEN:-${FLOWFORGE_TOKEN:-local-development-only}}
+    volumes: ['./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro']
+    ports: ['127.0.0.1:9090:9090']
+  grafana:
+    image: grafana/grafana:12.0.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-monitor}
+    volumes: ['./monitoring/provisioning:/etc/grafana/provisioning:ro','./monitoring/panels:/var/lib/grafana/dashboards:ro']
+    ports: ['127.0.0.1:3000:3000']

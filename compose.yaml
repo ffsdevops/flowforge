@@ -1,0 +1,57 @@
+services:
+  broker:
+    image: rabbitmq:4-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: flowforge
+      RABBITMQ_DEFAULT_PASS: ${BROKER_PASSWORD:-local-broker}
+    volumes: [broker_data:/var/lib/rabbitmq]
+    hostname: broker
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: flowforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-password}
+      POSTGRES_DB: flowforge
+    volumes: [db_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U flowforge']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    volumes: [vault_data:/keys]
+    build: ./api
+    environment:
+      VIEWER_TOKEN: ${VIEWER_TOKEN:-}
+      KEY_DIR: /keys
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: flowforge
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      DATABASE_URL: postgresql+psycopg://flowforge:${POSTGRES_PASSWORD:-local-demo-password}@db/flowforge
+      AMQP_URL: amqp://flowforge:${BROKER_PASSWORD:-local-broker}@broker:5672/%2F
+      FLOWFORGE_TOKEN: ${FLOWFORGE_TOKEN:-local-development-only}
+    ports: ['127.0.0.1:${FLOWFORGE_PORT:-8000}:8000']
+    depends_on:
+      broker: {condition: service_healthy}
+      db: {condition: service_healthy}
+  worker:
+    build: ./worker
+    environment:
+      API_URL: http://api:8000
+      AMQP_URL: amqp://flowforge:${BROKER_PASSWORD:-local-broker}@broker:5672/%2F
+      FLOWFORGE_TOKEN: ${FLOWFORGE_TOKEN:-local-development-only}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      HTTP_ALLOWED_HOSTS: ${HTTP_ALLOWED_HOSTS:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+    depends_on: [api]
+volumes:
+  vault_data:
+  broker_data:
+  db_data:
