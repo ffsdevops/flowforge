@@ -9,7 +9,7 @@ PyJWT>=2.10,<3
 croniter==6.0.0
 tzdata>=2025.1
 httpx==0.28.1
-boto3>=1.37,<2
+boto3>=1.45.5,<2
 opentelemetry-sdk==1.33.1
 opentelemetry-instrumentation-fastapi==0.54b1
 opentelemetry-exporter-otlp-proto-http==1.33.1
