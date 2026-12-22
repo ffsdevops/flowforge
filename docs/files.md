@@ -10,6 +10,7 @@ For a first read, follow a task from the API through the worker and back to the 
 | [.env.example](../.env.example) | Configuration template with disposable test defaults. |
 | [setup_local.py](../setup_local.py) | Creates a local configuration without replacing an existing one. |
 | [Start-FlowForge.bat](../Start-FlowForge.bat) | Builds the stack on Windows and opens Studio when the API responds. |
+| [FlowForge-Diagnostics.bat](../FlowForge-Diagnostics.bat) | Checks Docker and API health, then opens Studio or shows recent logs. |
 | [Stop-FlowForge.bat](../Stop-FlowForge.bat) | Stops the application and optional monitoring services. |
 | [launcher/main.go](../launcher/main.go) | Source for the Windows launcher and its startup checks. |
 | [Makefile](../Makefile) | Shortcuts for tests, service status, logs and monitoring. |

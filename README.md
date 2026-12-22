@@ -23,6 +23,8 @@ Open [Studio](http://127.0.0.1:8000), choose **Settings**, then paste the value 
 
 The first build continues after Docker reports that it has pulled the images. Compose still has to install the Python packages and compile the Go worker. An empty container list during this stage is normal.
 
+On Windows, double-click [FlowForge-Diagnostics.bat](FlowForge-Diagnostics.bat) in the project folder. It checks the Docker engine, lists the containers and opens Studio when the API is ready. If the API is unavailable, the window stays open so you can read the logs.
+
 After the build, check [API health](http://127.0.0.1:8000/api/v1/health). If it returns `{"status":"ok"}`, open Studio manually. Otherwise, run these commands from the directory containing compose.yaml.
 
 ```sh
