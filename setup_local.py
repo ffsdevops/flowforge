@@ -1,5 +1,6 @@
 """Generate local secrets without overwriting an existing installation."""
 
+import os
 from pathlib import Path
 from secrets import token_hex
 
@@ -14,8 +15,8 @@ for placeholder in (
     config = config.replace(placeholder, token_hex(24))
 path = root / ".env"
 try:
-    with path.open("x") as f:
-        path.chmod(0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    with os.fdopen(os.open(path, flags, 0o600), "w") as f:
         f.write(config)
 except FileExistsError:
     print("Existing .env preserved.")
