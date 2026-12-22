@@ -15,7 +15,7 @@ jobs:
           cache: false
       - run: GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o FlowForge.exe launcher/main.go
       - run: git archive -o FlowForge-Windows.zip --add-file=FlowForge.exe HEAD
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: FlowForge-Windows
           path: FlowForge-Windows.zip
