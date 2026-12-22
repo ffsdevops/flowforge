@@ -1,12 +1,17 @@
 import os
-import tempfile
 
-os.environ["DATABASE_URL"] = "sqlite:///" + tempfile.mktemp(suffix=".db")
 from fastapi.testclient import TestClient
 
 from api.main import app
 
-client = TestClient(app, headers={"Authorization": "Bearer local-development-only"})
+client = TestClient(
+    app, headers={"Authorization": "Bearer " + os.environ["FLOWFORGE_TOKEN"]}
+)
+
+
+worker = TestClient(
+    app, headers={"Authorization": "Bearer " + os.environ["WORKER_TOKEN"]}
+)
 
 
 def make(nodes, edges=[]):
@@ -20,11 +25,11 @@ def make(nodes, edges=[]):
 
 
 def claim():
-    return client.post("/internal/claim").json()
+    return worker.post("/internal/claim").json()
 
 
 def complete(t, output=None):
-    return client.post(
+    return worker.post(
         "/internal/result/" + t["run_id"] + "/" + t["node"]["id"],
         json={"lease_token": t["lease_token"], "success": True, "output": output},
     )
@@ -110,7 +115,7 @@ def test_approval_and_retry():
     for status in (200, 409):
         assert client.post(path + "/decision/gate?approve=true").status_code == status
     t = claim()
-    client.post(
+    worker.post(
         "/internal/result/" + r + "/work",
         json={"lease_token": t["lease_token"], "success": False},
     )
@@ -140,23 +145,25 @@ def test_schedule(monkeypatch):
 
 
 def test_viewer(monkeypatch):
-    from api import main
 
-    monkeypatch.setattr(main, "VIEW", "viewer")
+    from api import security
+
+    monkeypatch.setattr(security, "VIEW", "viewer")
     viewer = TestClient(app, headers={"Authorization": "Bearer viewer"})
     assert viewer.get("/metrics").status_code == 200
     assert viewer.post("/internal/claim").status_code == 403
 
 
 def test_outbox(monkeypatch):
-    from api import main
+    from api import engine, main
 
+    monkeypatch.setattr(engine, "BROKER", "test")
     monkeypatch.setattr(main, "BROKER", "test")
     r = make([{"id": "a", "type": "trigger"}])
     assert claim() is None
     ref = {"run": r, "node": "a"}
-    t = client.post("/internal/claim", json=ref).json()
-    assert client.post("/internal/claim", json=ref).json() is None
+    t = worker.post("/internal/claim", json=ref).json()
+    assert worker.post("/internal/claim", json=ref).json() is None
     complete(t)
     assert client.get("/api/v1/overview").json()["pending"] == 0
 
@@ -298,7 +305,7 @@ def test_provider_scope_and_lease():
     task = claim()
     assert task["remote"] is True
     assert (
-        client.post(
+        worker.post(
             "/internal/provider/" + r + "/issue", json={"lease": "invalid"}
         ).status_code
         == 409
