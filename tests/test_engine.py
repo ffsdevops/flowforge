@@ -327,3 +327,18 @@ def test_database_claim_race():
 def test_hook_signature_required():
     res = TestClient(app).post("/hooks/unknown/key", json={})
     assert res.status_code == 401
+
+
+def test_event_kind_is_filtered_before_the_page_limit():
+    from api import main
+
+    with main.tx() as c:
+        main.event(c, "older-run", "step", "archive_test")
+        for _ in range(250):
+            main.event(c, "busy-run", "step", "recent_test")
+
+    recent = client.get("/api/v1/events").json()
+    assert len(recent) == 250
+    assert all(row["kind"] == "recent_test" for row in recent)
+    matches = client.get("/api/v1/events", params={"kind": "archive_test"}).json()
+    assert [row["run_id"] for row in matches] == ["older-run"]

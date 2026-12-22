@@ -1313,12 +1313,14 @@ def prune(days: int):
 
 
 @app.get("/api/v1/events", dependencies=[Depends(auth)])
-def recent_events():
+def recent_events(kind: str | None = None):
+    sql = "SELECT id,run_id,node_id,kind,created FROM events"
+    params = {}
+    if kind:
+        sql += " WHERE kind=:kind"
+        params["kind"] = kind
     with tx() as c:
-        return rows(
-            c,
-            "SELECT id,run_id,node_id,kind,created FROM events ORDER BY created DESC LIMIT 250",
-        )
+        return rows(c, sql + " ORDER BY created DESC, id DESC LIMIT 250", **params)
 
 
 if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT"):

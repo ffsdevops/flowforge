@@ -7,3 +7,6 @@ CREATE INDEX IF NOT EXISTS runs_recent ON runs(created);
 CREATE INDEX IF NOT EXISTS expired_lease ON tasks(status,lease_until);
 CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
 INSERT INTO migrations VALUES(1) ON CONFLICT DO NOTHING;
+CREATE INDEX IF NOT EXISTS events_recent ON events(created, id);
+CREATE INDEX IF NOT EXISTS events_by_kind ON events(kind, created, id);
+INSERT INTO migrations VALUES(2) ON CONFLICT DO NOTHING;
