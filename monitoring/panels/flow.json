@@ -21,9 +21,11 @@
       "targets": [
         {
           "expr": "flowforge_tasks",
-          "refId": "A"
+          "refId": "A",
+          "legendFormat": "{{state}}"
         }
-      ]
+      ],
+      "description": "Number of tasks in each persisted state across all runs."
     },
     {
       "id": 2,
@@ -42,9 +44,11 @@
       "targets": [
         {
           "expr": "flowforge_online_workers",
-          "refId": "A"
+          "refId": "A",
+          "legendFormat": "Online workers"
         }
-      ]
+      ],
+      "description": "Workers with a heartbeat in the last 16 seconds."
     },
     {
       "id": 3,
@@ -63,9 +67,11 @@
       "targets": [
         {
           "expr": "flowforge_outbox",
-          "refId": "A"
+          "refId": "A",
+          "legendFormat": "Outbox entries"
         }
-      ]
+      ],
+      "description": "Messages awaiting publication, including scheduled retries."
     }
   ]
 }
