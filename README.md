@@ -8,7 +8,7 @@ FlowForge runs small automation workflows across a pool of Go workers. The brows
 
 You need Docker with Compose v2. The browser bundle is checked in, so starting the application does not require Node, Python or Go on the host.
 
-**Windows** — Extract the archive into a fresh directory, open Docker Desktop in Linux container mode and double-click **Start-FlowForge.bat**. The Windows package also includes an unsigned x64 launcher built from [launcher/main.go](launcher/main.go). Both create a local .env on first use and leave an existing file alone.
+**Windows** — Extract the archive into a fresh directory, start Docker Desktop in Linux container mode or Rancher Desktop with **dockerd (moby)** selected and double-click **Start-FlowForge.bat**. The Windows package also includes an unsigned x64 launcher built from [launcher/main.go](launcher/main.go). Both create a local .env on first use and leave an existing file alone.
 
 **Linux and macOS** — From a fresh checkout, generate a local configuration and start the services.
 
@@ -18,6 +18,19 @@ docker compose up -d --build --scale worker=2
 ```
 
 Open [Studio](http://127.0.0.1:8000), choose **Settings**, then paste the value of FLOWFORGE_TOKEN from .env into **Workspace access** and click **Connect**. The token grants administrator access. The public defaults in .env.example are only for disposable tests. Keep the ports bound to localhost.
+
+### If the browser does not open
+
+The first build continues after Docker reports that it has pulled the images. Compose still has to install the Python packages and compile the Go worker. An empty container list during this stage is normal.
+
+After the build, check [API health](http://127.0.0.1:8000/api/v1/health). If it returns `{"status":"ok"}`, open Studio manually. Otherwise, run these commands from the directory containing compose.yaml.
+
+```sh
+docker compose ps -a
+docker compose logs --tail 30 api db broker worker
+```
+
+If no containers were created, run `docker compose --progress plain up --build --scale worker=2` to see the failing build step. This command stays in the foreground. Leave the terminal open while using Studio.
 
 ## Try a purchase review
 
