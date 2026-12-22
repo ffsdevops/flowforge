@@ -1,1 +1,63 @@
-{"name":"Order approval","nodes":[{"id":"start","type":"trigger"},{"id":"check","type":"condition","config":{"key":"approved","equals":true}},{"id":"accept","type":"transform","config":{"value":"approved"}},{"id":"reject","type":"transform","config":{"value":"rejected"}}],"edges":[{"source":"start","target":"check"},{"source":"check","target":"accept","condition":true},{"source":"check","target":"reject","condition":false}]}
+{
+  "name": "Order approval",
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger",
+      "position": {
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "id": "check",
+      "type": "condition",
+      "config": {
+        "key": "approved",
+        "equals": true
+      },
+      "position": {
+        "x": 240,
+        "y": 100
+      }
+    },
+    {
+      "id": "accept",
+      "type": "transform",
+      "config": {
+        "value": "approved"
+      },
+      "position": {
+        "x": 500,
+        "y": 0
+      }
+    },
+    {
+      "id": "reject",
+      "type": "transform",
+      "config": {
+        "value": "rejected"
+      },
+      "position": {
+        "x": 500,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "start",
+      "target": "check"
+    },
+    {
+      "source": "check",
+      "target": "accept",
+      "condition": true
+    },
+    {
+      "source": "check",
+      "target": "reject",
+      "condition": false
+    }
+  ]
+}
