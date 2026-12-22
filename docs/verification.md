@@ -21,9 +21,11 @@ These measurements cover the local workload only. They do not predict maximum th
 
 ## Repeating the checks
 
-Use a fresh disposable instance with the test defaults and no .env file. The scripts insert workflows and executions. The browser test updates the screenshots. Run the Python and Go tests from the README first.
+Use a fresh disposable checkout. The scripts insert workflows and executions. Set UPDATE_SCREENSHOTS=1 only when refreshing the README images. Run the Python and Go tests from the README first.
 
 ```sh
+python setup_local.py
+export FLOWFORGE_TOKEN="$(sed -n 's/^FLOWFORGE_TOKEN=//p' .env)"
 docker compose up -d --wait --build
 python -m playwright install chromium
 python e2e/browser.py
@@ -35,6 +37,6 @@ python e2e/chaos.py
 
 The Compose recovery script uses its own project and port 18137. It stops that project's broker, interrupts its worker and removes its disposable volumes at the end. The observed recovery results came from interrupting native processes. The Docker equivalent still needs a Docker host.
 
-## Checks still needed
+## Limits of the original run
 
 Compose configuration passed validation with Compose v2.39.4. The Windows launcher cross-compiled for amd64. Native Windows startup, container builds, hosted Actions, Grafana, Prometheus, OTLP delivery and live provider accounts have not been verified. No messages were sent to external accounts.
