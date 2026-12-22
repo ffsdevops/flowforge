@@ -5,3 +5,12 @@
 *.exe binary
 api/static/studio.js linguist-generated=true
 api/static/studio.css linguist-generated=true
+*.go text eol=lf
+*.py text eol=lf
+*.tsx text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sql text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
+studio/package-lock.json linguist-generated=true
