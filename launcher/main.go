@@ -66,7 +66,7 @@ func start() error {
 		if e != nil {
 			return e
 		}
-		for _, placeholder := range []string{"local-development-only", "local-demo-password", "local-broker", "local-monitor"} {
+		for _, placeholder := range []string{"local-development-only", "local-demo-password", "local-broker", "local-monitor", "local-worker", "local-metrics"} {
 			secret := make([]byte, 24)
 			if _, e = rand.Read(secret); e != nil {
 				return e
@@ -77,6 +77,9 @@ func start() error {
 			return e
 		}
 	} else if err != nil {
+		return err
+	}
+	if err = ensureServiceTokens(".env"); err != nil {
 		return err
 	}
 	fmt.Println("Building FlowForge. The first run may take several minutes after image downloads.")
@@ -112,4 +115,40 @@ func main() {
 		fmt.Scanln()
 		os.Exit(1)
 	}
+}
+
+func ensureServiceTokens(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	keys := map[string]bool{}
+	for _, line := range strings.Split(string(data), "\n") {
+		name, _, ok := strings.Cut(line, "=")
+		if ok {
+			keys[strings.TrimSpace(name)] = true
+		}
+	}
+	for _, name := range []string{"WORKER_TOKEN", "METRICS_TOKEN"} {
+		if keys[name] {
+			continue
+		}
+		secret := make([]byte, 24)
+		if _, err = rand.Read(secret); err != nil {
+			return err
+		}
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(file, "\n%s=%x\n", name, secret)
+		closeErr := file.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
 }

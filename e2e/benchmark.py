@@ -11,7 +11,7 @@ client = httpx.Client(
     base_url=os.getenv("BASE_URL", "http://127.0.0.1:8000") + "/api/v1/",
     headers={
         "Authorization": "Bearer "
-        + os.getenv("FLOWFORGE_TOKEN", "local-development-only")
+        + os.environ["FLOWFORGE_TOKEN"]
     },
     timeout=30,
 )

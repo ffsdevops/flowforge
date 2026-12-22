@@ -42,7 +42,7 @@ func api(path string, body any, dest any) error {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest("POST", env("API_URL", "http://localhost:8000")+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+env("FLOWFORGE_TOKEN", "local-development-only"))
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("WORKER_TOKEN"))
 	res, e := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if e != nil {
 		return e
@@ -188,6 +188,9 @@ func process(t *Task) {
 	}
 }
 func main() {
+	if len(os.Getenv("WORKER_TOKEN")) < 24 {
+		log.Fatal("Configure WORKER_TOKEN before starting the worker")
+	}
 	n, e := strconv.Atoi(env("WORKER_CONCURRENCY", "4"))
 	if e != nil || n < 1 || n > 64 {
 		log.Fatal("invalid concurrency")

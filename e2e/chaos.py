@@ -14,6 +14,8 @@ token = secrets.token_hex(32)
 env = {
     **os.environ,
     "FLOWFORGE_TOKEN": token,
+    "WORKER_TOKEN": secrets.token_hex(32),
+    "METRICS_TOKEN": secrets.token_hex(32),
     "BROKER_PASSWORD": secrets.token_hex(20),
     "POSTGRES_PASSWORD": secrets.token_hex(20),
     "FLOWFORGE_PORT": "18137",

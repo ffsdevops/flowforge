@@ -10,13 +10,13 @@ services:
         printf '%s' "$$TOKEN" > /tmp/flow-token
         exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
     environment:
-      TOKEN: ${VIEWER_TOKEN:-${FLOWFORGE_TOKEN:-local-development-only}}
+      TOKEN: ${METRICS_TOKEN:?Generate local settings first}
     volumes: ['./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro']
     ports: ['127.0.0.1:9090:9090']
   grafana:
     depends_on: [prometheus]
     image: grafana/grafana:12.0.2
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-monitor}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Generate local settings first}
     volumes: ['./monitoring/provisioning:/etc/grafana/provisioning:ro','./monitoring/panels:/var/lib/grafana/dashboards:ro']
     ports: ['127.0.0.1:3000:3000']
